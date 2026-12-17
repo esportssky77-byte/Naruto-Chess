@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Naruto Chess</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: #14171f;
+      color: #f4f6fb;
+      padding: 16px;
+    }
+    .hud {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: #1f2430;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: 1px solid #32394a;
+    }
+    button {
+      background: #ff6b1a;
+      color: #fff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #e55b0e; }
+    .board {
+      display: grid;
+      grid-template-columns: repeat(8, 64px);
+      grid-template-rows: repeat(8, 64px);
+      border: 4px solid #2b3140;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .square {
+      width: 64px;
+      height: 64px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+    }
+    .light { background: #f2d59b; color: #1a1d24; }
+    .dark { background: #4a6b53; color: #ffffff; }
+    .selected { outline: 3px solid #38bdf8; outline-offset: -3px; }
+    .move-hint { box-shadow: inset 0 0 0 4px rgba(255, 107, 26, 0.85); }
+    .tag { font-size: 10px; opacity: 0.85; }
+    @media (max-width: 560px) {
+      .board { grid-template-columns: repeat(8, 42px); grid-template-rows: repeat(8, 42px); }
+      .square { width: 42px; height: 42px; font-size: 10px; }
+      .tag { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div id="status">Turn: Leaf (Orange)</div>
+    <button id="resetBtn" type="button">Reset Match</button>
+  </div>
+  <div id="board" class="board" aria-label="Naruto Chess Board"></div>
+
+  <script>
+    const PIECES = {
+      K: { role: "Kage", tag: "Hokage" },
+      Q: { role: "Beast", tag: "Tailed" },
+      R: { role: "Anbu", tag: "Anbu" },
+      B: { role: "Eye", tag: "Dojutsu" },
+      N: { role: "Clone", tag: "Clone" },
+      P: { role: "Genin", tag: "Genin" }
+    };
+
+    const BACK_RANK = ["R", "N", "B", "Q", "K", "B", "N", "R"];
+    let state, turn, selected;
+
+    function createInitialBoard() {
+      const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+      for (let c = 0; c < 8; c++) {
+        grid[0][c] = { side: "b", type: BACK_RANK[c] };
+        grid[1][c] = { side: "b", type: "P" };
+        grid[6][c] = { side: "w", type: "P" };
+        grid[7][c] = { side: "w", type: BACK_RANK[c] };
+      }
+      return grid;
+    }
+
+    function inBounds(r, c) {
+      return r >= 0 && r < 8 && c >= 0 && c < 8;
+    }
+
+    function getLegalMoves(r, c, board = state) {
+      const piece = board[r][c];
+      if (!piece) return [];
+      const moves = [];
+      const dir = piece.side === "w" ? -1 : 1;
+
+      const addRay = (dr, dc) => {
+        let nr = r + dr, nc = c + dc;
+        while (inBounds(nr, nc)) {
+          if (!board[nr][nc]) {
+            moves.push([nr, nc]);
+          } else {
+            if (board[nr][nc].side !== piece.side) moves.push([nr, nc]);
+            break;
+          }
+          nr += dr; nc += dc;
+        }
+      };
+
+      if (piece.type === "P") {
+        if (inBounds(r + dir, c) && !board[r + dir][c]) {
+          moves.push([r + dir, c]);
+          const startRow = piece.side === "w" ? 6 : 1;
+          if (r === startRow && !board[r + 2 * dir][c]) {
+            moves.push([r + 2 * dir, c]);
+          }
+        }
+        for (const dc of [-1, 1]) {
+          const nr = r + dir, nc = c + dc;
+          if (inBounds(nr, nc) && board[nr][nc] && board[nr][nc].side !== piece.side) {
+            moves.push([nr, nc]);
+          }
+        }
+      }
+
+      if (piece.type === "N") {
+        for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+          const nr = r + dr, nc = c + dc;
+          if (inBounds(nr, nc) && (!board[nr][nc] || board[nr][nc].side !== piece.side)) {
+            moves.push([nr, nc]);
+          }
+        }
+      }
+
+      if (piece.type === "B" || piece.type === "Q") {
+        for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) addRay(dr, dc);
+      }
+      if (piece.type === "R" || piece.type === "Q") {
+        for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) addRay(dr, dc);
+      }
+      if (piece.type === "K") {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const nr = r + dr, nc = c + dc;
+            if (inBounds(nr, nc) && (!board[nr][nc] || board[nr][nc].side !== piece.side)) {
+              moves.push([nr, nc]);
+            }
+          }
+        }
+      }
+      return moves;
+    }
+
+    function render() {
+      const boardEl = document.getElementById("board");
+      const statusEl = document.getElementById("status");
+      boardEl.innerHTML = "";
+      const legal = selected ? getLegalMoves(selected.r, selected.c) : [];
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const sq = document.createElement("div");
+          sq.className = `square ${(r + c) % 2 === 0 ? "light" : "dark"}`;
+          if (selected && selected.r === r && selected.c === c) sq.classList.add("selected");
+          if (legal.some(([mr, mc]) => mr === r && mc === c)) sq.classList.add("move-hint");
+
+          const p = state[r][c];
+          if (p) {
+            const sideBadge = p.side === "w" ? "🔥" : "🌑";
+            sq.innerHTML = `<span>${sideBadge} ${PIECES[p.type].role}</span><span class="tag">${PIECES[p.type].tag}</span>`;
+          }
+
+          sq.addEventListener("click", () => handleClick(r, c));
+          boardEl.appendChild(sq);
+        }
+      }
+
+      statusEl.textContent = `Turn: ${turn === "w" ? "Fire / Leaf (🔥)" : "Shadow / Akatsuki (🌑)"}`;
+    }
+
+    function handleClick(r, c) {
+      const clicked = state[r][c];
+      if (selected) {
+        const valid = getLegalMoves(selected.r, selected.c).some(([mr, mc]) => mr === r && mc === c);
+        if (valid) {
+          const moving = state[selected.r][selected.c];
+          state[r][c] = moving;
+          state[selected.r][selected.c] = null;
+          if (moving.type === "P" && (r === 0 || r === 7)) moving.type = "Q";
+          turn = turn === "w" ? "b" : "w";
+          selected = null;
+          render();
+          return;
+        }
+      }
+      if (clicked && clicked.side === turn) {
+        selected = { r, c };
+      } else {
+        selected = null;
+      }
+      render();
+    }
+
+    function resetGame() {
+      state = createInitialBoard();
+      turn = "w";
+      selected = null;
+      render();
+    }
+
+    document.getElementById("resetBtn").addEventListener("click", resetGame);
+    resetGame();
+  </script>
+</body>
+</html>
